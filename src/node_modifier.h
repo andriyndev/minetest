@@ -9,6 +9,7 @@
 #include <variant>
 #include <vector>
 
+#include "config.h"
 #include "constants.h"
 #include "irrlichttypes_bloated.h"
 #include "mapnode.h"
@@ -16,6 +17,9 @@
 #include "tiledef.h"
 
 class IdIdMapping;
+#if CHECK_CLIENT_BUILD()
+class NodeModifierVisuals;
+#endif
 
 static constexpr u16 MODIFIER_IGNORE = UINT16_MAX;
 
@@ -37,8 +41,10 @@ struct NodeModifierTiles {
 };
 
 struct NodeModifier {
-	NodeModifier(const std::string &name, bool is_dummy=false)
-			: m_name(name), m_is_dummy(is_dummy) {};
+	NodeModifier(const std::string &name, bool is_dummy = false);
+	~NodeModifier();
+	NodeModifier(NodeModifier &&) noexcept;
+	NodeModifier &operator=(NodeModifier &&) noexcept;
 
 	std::string m_name;
 	bool m_is_dummy;
@@ -49,11 +55,16 @@ struct NodeModifier {
 	bool m_climbable = false;
 	u8 m_light_source = 0;
 
+	bool hasTiles() const { return (m_modified_props_mask & MP_Tiles) != 0; }
 	const NodeModifierTiles *getTiles() const { return m_tiles.get(); }
 	void setTiles(NodeModifierTiles tiles);
 
 	void serialize(std::ostream &os, u16 protocol_version) const;
 	void deSerialize(std::istream &is, u16 protocol_version);
+
+#if CHECK_CLIENT_BUILD()
+	std::unique_ptr<NodeModifierVisuals> visuals;
+#endif
 
 private:
 	std::unique_ptr<const NodeModifierTiles> m_tiles;
@@ -102,6 +113,8 @@ public:
 			requested_mask &= ~applied;
 		}
 	}
+
+	void applyFunction(const std::function<void(NodeModifier &)> &function);
 
 private:
 	static u16 getOverrideId(u16 id) { return id; }
