@@ -3,6 +3,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <variant>
@@ -12,6 +13,7 @@
 #include "irrlichttypes_bloated.h"
 #include "mapnode.h"
 #include "nameidmapping.h"
+#include "tiledef.h"
 
 class IdIdMapping;
 
@@ -23,6 +25,15 @@ enum ModifiedProperty : u64 {
 	MP_DamagePerSecond = u64{1} << 0,
 	MP_Climbable = u64{1} << 1,
 	MP_LightSource = u64{1} << 2,
+	// Six independent face properties, in the same order as ContentFeatures::tiledef.
+	MP_TileFirst = u64{1} << 3,
+	MP_Tiles = MP_TileFirst * 0x3f,
+};
+
+struct NodeModifierTiles {
+	std::array<TileDef, 6> tiles;
+	// Unspecified alpha uses the target drawtype default, not the original texture.
+	std::optional<AlphaMode> alpha;
 };
 
 struct NodeModifier {
@@ -38,8 +49,14 @@ struct NodeModifier {
 	bool m_climbable = false;
 	u8 m_light_source = 0;
 
+	const NodeModifierTiles *getTiles() const { return m_tiles.get(); }
+	void setTiles(NodeModifierTiles tiles);
+
 	void serialize(std::ostream &os, u16 protocol_version) const;
 	void deSerialize(std::istream &is, u16 protocol_version);
+
+private:
+	std::unique_ptr<const NodeModifierTiles> m_tiles;
 };
 
 struct AppliedNodeModifier {
