@@ -32,12 +32,7 @@ enum ModifiedProperty : u64 {
 	// Six independent face properties, in the same order as ContentFeatures::tiledef.
 	MP_TileFirst = u64{1} << 3,
 	MP_Tiles = MP_TileFirst * 0x3f,
-};
-
-struct NodeModifierTiles {
-	std::array<TileDef, 6> tiles;
-	// Unspecified alpha uses the target drawtype default, not the original texture.
-	std::optional<AlphaMode> alpha;
+	MP_Alpha = MP_TileFirst << 6,
 };
 
 struct NodeModifier {
@@ -54,10 +49,11 @@ struct NodeModifier {
 	u32 m_damage_per_second = 0;
 	bool m_climbable = false;
 	u8 m_light_source = 0;
+	AlphaMode m_alpha = ALPHAMODE_OPAQUE;
 
 	bool hasTiles() const { return (m_modified_props_mask & MP_Tiles) != 0; }
-	const NodeModifierTiles *getTiles() const { return m_tiles.get(); }
-	void setTiles(NodeModifierTiles tiles);
+	const std::array<TileDef, 6> *getTiles() const { return m_tiles.get(); }
+	void setTiles(std::array<TileDef, 6> tiles);
 
 	void serialize(std::ostream &os, u16 protocol_version) const;
 	void deSerialize(std::istream &is, u16 protocol_version);
@@ -67,7 +63,7 @@ struct NodeModifier {
 #endif
 
 private:
-	std::unique_ptr<const NodeModifierTiles> m_tiles;
+	std::unique_ptr<const std::array<TileDef, 6>> m_tiles;
 };
 
 struct AppliedNodeModifier {
