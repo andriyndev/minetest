@@ -37,6 +37,7 @@ public:
 	void testMaxMapgenLimit();
 	void testGetNodeModifiers(IGameDef *gamedef);
 	void testInteractionModifiers();
+	void testPlaceNodeWithModifiers();
 	void testForEachNodeInArea(IGameDef *gamedef);
 	void testForEachNodeInAreaBlank(IGameDef *gamedef);
 	void testForEachNodeInAreaEmpty(IGameDef *gamedef);
@@ -49,6 +50,7 @@ void TestMap::runTests(IGameDef *gamedef)
 	TEST(testMaxMapgenLimit);
 	TEST(testGetNodeModifiers, gamedef);
 	TEST(testInteractionModifiers);
+	TEST(testPlaceNodeWithModifiers);
 	TEST(testForEachNodeInArea, gamedef);
 	TEST(testForEachNodeInAreaBlank, gamedef);
 	TEST(testForEachNodeInAreaEmpty, gamedef);
@@ -263,4 +265,30 @@ void TestMap::testInteractionModifiers()
 	UASSERT(map.setNodeModifiers(pos, {}));
 	check_properties(pos, 3, true);
 	check_properties(v3s16(100, 100, 100), 3, true);
+}
+
+void TestMap::testPlaceNodeWithModifiers()
+{
+	DummyGameDef game;
+	NodeModifier modifier("test:light");
+	modifier.m_modified_props_mask = MP_LightSource;
+	modifier.m_light_source = 10;
+	u16 id = game.getWritableNodeModifierManager()->add(std::move(modifier));
+
+	DummyMap map(&game, {0, 0, 0}, {0, 0, 0});
+	map.fill({0, 0, 0}, {0, 0, 0}, MapNode(CONTENT_AIR));
+	const v3s16 pos(8, 8, 8);
+	const v3s16 neighbor = pos + v3s16(1, 0, 0);
+	std::map<v3s16, MapBlock *> modified_blocks;
+	map.addNodeAndUpdate(pos, MapNode(CONTENT_AIR), modified_blocks, true, {id});
+	UASSERT(map.getNodeModifiers(pos) == std::vector<u16>{id});
+	UASSERT(modified_blocks.count({0, 0, 0}) != 0);
+	UASSERTEQ(u8, map.getNode(neighbor).getLight(LIGHTBANK_NIGHT,
+			game.ndef()->getLightingFlags(map.getNode(neighbor))), 9);
+
+	// Replacing the predicted node without modifiers removes their light too.
+	map.addNodeAndUpdate(pos, MapNode(CONTENT_AIR), modified_blocks, true);
+	UASSERT(map.getNodeModifiers(pos).empty());
+	UASSERTEQ(u8, map.getNode(neighbor).getLight(LIGHTBANK_NIGHT,
+			game.ndef()->getLightingFlags(map.getNode(neighbor))), 0);
 }
