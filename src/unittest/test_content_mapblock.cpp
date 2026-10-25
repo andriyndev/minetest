@@ -47,7 +47,7 @@ public:
 
 	MeshMakeData makeSingleNodeMMD(bool smooth_lighting = true)
 	{
-		MeshMakeData data{ndef(), 1, MeshGrid{1}, getNodeModifierManager()};
+		MeshMakeData data{ndef(), 1, MeshGrid{1}, getNodeModifierManager(), nullptr};
 		data.m_generate_minimap = false;
 		data.m_smooth_lighting = smooth_lighting;
 		data.m_enable_water_reflections = false;
@@ -154,6 +154,7 @@ public:
 	const char *getName() override { return "TestMapblockMeshGenerator"; }
 
 	void runTests(IGameDef *gamedef) override;
+	void testModifierTileResolution();
 	void testSimpleNode();
 	void testModifierLighting();
 	void testSurroundedNode();
@@ -163,9 +164,46 @@ public:
 
 static TestMapblockMeshGenerator g_test_instance;
 
+void TestMapblockMeshGenerator::testModifierTileResolution()
+{
+	NodeModifierManager manager;
+	auto add = [&](const char *name, AlphaMode alpha, bool dummy = false) {
+		NodeModifier modifier(name, dummy);
+		modifier.m_modified_props_mask = MP_Alpha;
+		modifier.m_alpha = alpha;
+		return manager.add(std::move(modifier));
+	};
+	u16 blend = add("test:blend", ALPHAMODE_BLEND);
+	u16 opaque = add("test:opaque", ALPHAMODE_OPAQUE);
+	u16 dummy = add("test:dummy", ALPHAMODE_CLIP, true);
+
+	AppliedNodeModifiersStorage storage;
+	NodeVisuals visuals;
+	TileSpec tile;
+	tile.layers[0].alpha = ALPHAMODE_CLIP;
+	tile.layers[0].waving = WAVING_LEAVES;
+	tile.layers[0].material_type = TILE_MATERIAL_LIQUID;
+
+	storage.getViewAtPos({0, 0, 0}).resolveTile(manager, visuals, 0, tile, WORLDALIGN_DISABLE, nullptr);
+	UASSERT(tile.layers[0].alpha == ALPHAMODE_CLIP);
+
+	UASSERT(storage.set({0, 0, 0}, {opaque, blend, dummy}));
+	storage.getViewAtPos({0, 0, 0}).resolveTile(manager, visuals, 0, tile, WORLDALIGN_DISABLE, nullptr);
+	UASSERT(tile.layers[0].alpha == ALPHAMODE_BLEND);
+	UASSERT(tile.layers[1].alpha == ALPHAMODE_BLEND);
+	UASSERT(tile.layers[0].waving == WAVING_LEAVES);
+	UASSERT(tile.layers[0].material_type == TILE_MATERIAL_LIQUID);
+
+	UASSERT(storage.add({0, 0, 0}, opaque));
+	storage.getViewAtPos({0, 0, 0}).resolveTile(manager, visuals, 0, tile, WORLDALIGN_DISABLE, nullptr);
+	UASSERT(tile.layers[0].alpha == ALPHAMODE_OPAQUE);
+	UASSERT(tile.layers[1].alpha == ALPHAMODE_CLIP);
+}
+
 void TestMapblockMeshGenerator::runTests(IGameDef *gamedef)
 {
 	set_light_decode_table();
+	TEST(testModifierTileResolution);
 	TEST(testSimpleNode);
 	TEST(testModifierLighting);
 	TEST(testSurroundedNode);
@@ -308,7 +346,7 @@ void TestMapblockMeshGenerator::testModifierLighting()
 		for (bool smooth : {false, true}) {
 			// Nonzero mesh origin exercises world-to-mesh-relative conversion.
 			auto render = [&](content_t node, u16 modifier, bool neighbor = false) {
-				MeshMakeData data{gamedef.ndef(), 1, MeshGrid{1}, gamedef.getNodeModifierManager()};
+				MeshMakeData data{gamedef.ndef(), 1, MeshGrid{1}, gamedef.getNodeModifierManager(), nullptr};
 				data.m_smooth_lighting = smooth;
 				data.fillBlockDataBegin(v3s16(-2, 1, 3));
 				v3s16 origin = data.m_blockpos * MAP_BLOCKSIZE;
