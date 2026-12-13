@@ -159,6 +159,85 @@ void Map::setNode(v3s16 p, MapNode n)
 	set_node_in_block(m_gamedef->ndef(), block, relpos, n);
 }
 
+std::vector<u16> Map::getNodeModifiers(v3s16 p)
+{
+	MapBlock *block = getBlockNoCreateNoEx(getNodeBlockPos(p));
+	if (!block)
+		return {};
+
+	const AppliedNodeModifiersView modifiers = block->getNodeModifiers(p - block->getPosRelative());
+	std::vector<u16> ids;
+	ids.reserve(modifiers.size());
+	for (const AppliedNodeModifier &modifier : modifiers)
+		ids.push_back(modifier.id);
+	return ids;
+}
+
+bool Map::setNodeModifiers(v3s16 p, const std::vector<u16> &ids)
+{
+	MapBlock *block = emergeBlock(getNodeBlockPos(p), false);
+	if (!block)
+		return false;
+
+	v3s16 rel = p - block->getPosRelative();
+	MapNode node = block->getNodeNoCheck(rel);
+	if (node.getContent() == CONTENT_IGNORE)
+		return false;
+
+	if (!block->setNodeModifiers(rel, ids))
+		return false;
+
+	onNodeModifiersChanged(block, rel);
+
+	return true;
+}
+
+bool Map::addNodeModifier(v3s16 p, u16 id)
+{
+	MapBlock *block = emergeBlock(getNodeBlockPos(p), false);
+	if (!block)
+		return false;
+
+	v3s16 rel = p - block->getPosRelative();
+	MapNode node = block->getNodeNoCheck(rel);
+	if (node.getContent() == CONTENT_IGNORE)
+		return false;
+
+	if (!block->addNodeModifier(rel, id))
+		return false;
+
+	onNodeModifiersChanged(block, rel);
+
+	return true;
+}
+
+void Map::removeNodeModifier(v3s16 p, u16 id)
+{
+	MapBlock *block = emergeBlock(getNodeBlockPos(p), false);
+	if (!block)
+		return;
+
+	v3s16 rel = p - block->getPosRelative();
+	MapNode node = block->getNodeNoCheck(rel);
+	if (node.getContent() == CONTENT_IGNORE)
+		return;
+
+	if (!block->removeNodeModifier(rel, id))
+		return;
+
+	onNodeModifiersChanged(block, rel);
+}
+
+void Map::onNodeModifiersChanged(MapBlock *block, v3s16 rel)
+{
+	block->raiseModified(MOD_STATE_WRITE_NEEDED);
+
+	MapEditEvent event;
+	event.type = MEET_OTHER;
+	event.setPositionModified(block->getPosRelative() + rel);
+	dispatchEvent(event);
+}
+
 void Map::addNodeAndUpdate(v3s16 p, MapNode n,
 		std::map<v3s16, MapBlock*> &modified_blocks,
 		bool remove_metadata)
@@ -186,6 +265,7 @@ void Map::addNodeAndUpdate(v3s16 p, MapNode n,
 	// Remove node metadata
 	if (remove_metadata) {
 		removeNodeMetadata(p);
+		block->clearNodeModifiers(relpos);
 	}
 
 	// Set the node on the map

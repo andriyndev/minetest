@@ -136,6 +136,13 @@ public:
 
 	inline const NodeDefManager * getNodeDefManager() { return m_nodedef; }
 
+	// Ordered modifier IDs at a world position. Unloaded blocks return an empty list.
+	// The returned list is independent of subsequent map changes.
+	std::vector<u16> getNodeModifiers(v3s16 p);
+	bool setNodeModifiers(v3s16 p, const std::vector<u16> &ids);
+	bool addNodeModifier(v3s16 p, u16 id);
+	void removeNodeModifier(v3s16 p, u16 id);
+
 	bool isValidPosition(v3s16 p);
 
 	// throws InvalidPositionException if not found
@@ -277,6 +284,10 @@ public:
 		return isBlockOccluded(block->getPosRelative(), cam_pos_nodes);
 	}
 	bool isBlockOccluded(v3s16 pos_relative, v3s16 cam_pos_nodes, bool dense = false);
+
+private:
+	// Called after a modifier change
+	void onNodeModifiersChanged(MapBlock *block, v3s16 rel);
 
 protected:
 	IGameDef *m_gamedef;

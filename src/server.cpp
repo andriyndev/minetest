@@ -4113,6 +4113,11 @@ u16 Server::allocateUnknownNodeId(const std::string &name)
 	return m_nodedef->allocateDummy(name);
 }
 
+u16 Server::allocateUnknownNodeModifierId(const std::string &name)
+{
+	return m_nodemod->add(NodeModifier(name, true));
+}
+
 IWritableItemDefManager *Server::getWritableItemDefManager()
 {
 	return m_itemdef;

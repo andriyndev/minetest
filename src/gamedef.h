@@ -31,13 +31,14 @@ public:
 	virtual const IItemDefManager* getItemDefManager() const=0;
 	virtual const ICraftDefManager* getCraftDefManager() const=0;
 
-	// The node definition manager is NOT thread-safe
-	// (due to allocation of new unknown ids)
+	// The node definition manager and node modifier manager are NOT
+        // thread-safe (due to allocation of new unknown ids)
 	virtual const NodeDefManager* getNodeDefManager()=0;
 	virtual const NodeModifierManager* getNodeModifierManager()=0;
 
 	// Used for keeping track of names/ids of unknown nodes
 	virtual u16 allocateUnknownNodeId(const std::string &name)=0;
+	virtual u16 allocateUnknownNodeModifierId(const std::string &name)=0;
 
 	// Only usable on the server, and NOT thread-safe. Server thread only.
 	virtual IRollbackManager* getRollbackManager() { return nullptr; }
