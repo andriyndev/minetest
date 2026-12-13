@@ -18,6 +18,9 @@ struct NodeModifier {
 	bool m_is_dummy;
 
 	u64 m_modified_props_mask = 0;
+
+	void serialize(std::ostream &os, u16 protocol_version) const;
+	void deSerialize(std::istream &is, u16 protocol_version);
 };
 
 class NodeModifierManager {
@@ -32,6 +35,8 @@ public:
 		return m_modifiers.size();
 	}
 
+	void serialize(std::ostream &os, u16 protocol_version) const;
+	void deSerialize(std::istream &is, u16 protocol_version);
 
 private:
 	NameIdMapping m_name_id_mapping;

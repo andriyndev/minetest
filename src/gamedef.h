@@ -10,6 +10,7 @@
 
 class IItemDefManager;
 class NodeDefManager;
+class NodeModifierManager;
 class ICraftDefManager;
 class IRollbackManager;
 class ModChannel;
@@ -33,6 +34,7 @@ public:
 	// The node definition manager is NOT thread-safe
 	// (due to allocation of new unknown ids)
 	virtual const NodeDefManager* getNodeDefManager()=0;
+	virtual const NodeModifierManager* getNodeModifierManager()=0;
 
 	// Used for keeping track of names/ids of unknown nodes
 	virtual u16 allocateUnknownNodeId(const std::string &name)=0;

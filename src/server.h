@@ -332,6 +332,7 @@ public:
 	const IItemDefManager* getItemDefManager() const override;
 	const NodeDefManager* getNodeDefManager() override;
 	const ICraftDefManager* getCraftDefManager() const override;
+	const NodeModifierManager* getNodeModifierManager() override;
 	u16 allocateUnknownNodeId(const std::string &name) override;
 	IRollbackManager *getRollbackManager() override { return m_rollback; }
 	EmergeManager *getEmergeManager() { return m_emerge.get(); }
@@ -541,6 +542,8 @@ private:
 		std::string_view custom_reason, bool reconnect = false);
 	void SendItemDef(session_t peer_id, IItemDefManager *itemdef, u16 protocol_version);
 	void SendNodeDef(session_t peer_id, const NodeDefManager *nodedef,
+		u16 protocol_version);
+	void SendNodeModifiers(session_t peer_id, const NodeModifierManager *nodemod_mgr,
 		u16 protocol_version);
 
 
