@@ -1,10 +1,17 @@
 #pragma once
 
+#include <array>
+#include <functional>
+#include <memory>
 #include <string>
+#include <variant>
 #include <vector>
 
-#include "irrlichttypes.h"
+#include "constants.h"
+#include "irrlichttypes_bloated.h"
 #include "nameidmapping.h"
+
+class IdIdMapping;
 
 static constexpr u16 MODIFIER_IGNORE = UINT16_MAX;
 
@@ -21,6 +28,11 @@ struct NodeModifier {
 
 	void serialize(std::ostream &os, u16 protocol_version) const;
 	void deSerialize(std::istream &is, u16 protocol_version);
+};
+
+struct AppliedNodeModifier {
+	v3s16 pos;
+	u16 id;
 };
 
 class NodeModifierManager {
@@ -45,3 +57,161 @@ private:
 };
 
 NodeModifierManager *createNodeModifierManager();
+
+// Non-owning view of the modifiers at one position. Invalidated when the
+// underlying storage is modified; it must not outlive that storage.
+class AppliedNodeModifiersView {
+public:
+	using ConstIterator = std::vector<AppliedNodeModifier>::const_iterator;
+
+	AppliedNodeModifiersView(ConstIterator first, ConstIterator last) :
+			m_begin(first), m_end(last) {}
+
+	ConstIterator begin() const { return m_begin; }
+	ConstIterator end() const { return m_end; }
+	bool empty() const { return m_begin == m_end; }
+	size_t size() const { return m_end - m_begin; }
+
+private:
+	ConstIterator m_begin;
+	ConstIterator m_end;
+};
+
+class AppliedNodeModifiersStorage;
+
+class AppliedNodeModifiersVector {
+public:
+	using ConstIterator = std::vector<AppliedNodeModifier>::const_iterator;
+
+	AppliedNodeModifiersVector() = default;
+	explicit AppliedNodeModifiersVector(std::vector<AppliedNodeModifier> entries) :
+			m_entries(std::move(entries)) {}
+	AppliedNodeModifiersVector(ConstIterator first, ConstIterator last) : m_entries(first, last) {}
+
+	bool empty() const { return m_entries.empty(); }
+	void shrink_to_fit() { m_entries.shrink_to_fit(); }
+	size_t size() const { return m_entries.size(); }
+	ConstIterator begin() const { return m_entries.begin(); }
+	ConstIterator end() const { return m_entries.end(); }
+	AppliedNodeModifiersView getViewAtPos(v3s16 pos) const;
+
+	bool add(v3s16 pos, u16 id);
+	bool set(v3s16 pos, const std::vector<u16> &ids);
+	bool remove(v3s16 pos, u16 id);
+	bool remove(v3s16 pos);
+	void remapIds(const std::function<u16(u16)> &map_id);
+
+private:
+	template <typename Entries>
+	static auto findRangeInEntries(Entries &entries, v3s16 pos);
+	std::vector<AppliedNodeModifier> m_entries;
+};
+
+/* Storage of applied node modifiers specific to a separate mapblock.
+ * Node modifiers are stored as a tree of vectors. Each tree node points
+ * to 16 child elements. When the number of modifiers in one vector exceeds
+ * LEAF_TARGET, it's transformed into a node, and the data about modifiers
+ * are moved to its child vectors. */
+class AppliedNodeModifiersStorage {
+	using Leaf = AppliedNodeModifiersVector;
+
+	// Corresponds to one element of the tree (either tree node or leaf)
+	struct Bucket {
+		using TreeNode = std::unique_ptr<std::array<Bucket, MAP_BLOCKSIZE>>;
+
+		std::variant<Leaf, TreeNode> data;
+
+		u8 coordinate(v3s16 pos, u8 depth) const {
+			u8 coord = depth == 0 ? pos.X : depth == 1 ? pos.Y : pos.Z;
+			assert(depth < 3 && coord >= 0 && coord < MAP_BLOCKSIZE);
+			return coord;
+		}
+
+		Bucket *try_get_children() {
+			auto *tree = std::get_if<TreeNode>(&data);
+			return tree ? (*tree)->data() : nullptr;
+		}
+		const Bucket *try_get_children() const {
+			const auto *tree = std::get_if<TreeNode>(&data);
+			return tree ? (*tree)->data() : nullptr;
+		}
+		Leaf &get_leaf() { return std::get<Leaf>(data); }
+		const Leaf &get_leaf() const { return std::get<Leaf>(data); }
+
+		Bucket() = default;
+		Bucket(Bucket &&) noexcept = default;
+		Bucket &operator=(Bucket &&) noexcept = default;
+
+		// Split only overflowing leaves; deletion never coalesces branches.
+		void split(u8 depth);
+		void assignRange(Leaf::ConstIterator first, Leaf::ConstIterator last, u8 depth);
+		const Bucket &findLeaf(v3s16 pos, u8 &depth) const;
+
+		bool add(v3s16 pos, u16 id, size_t &total_size, u8 depth = 0);
+		bool set(v3s16 pos, const std::vector<u16> &ids, size_t &total_size, u8 depth = 0);
+		bool remove(v3s16 pos, u16 id, size_t &total_size, u8 depth = 0);
+		bool remove(v3s16 pos, size_t &total_size, u8 depth = 0);
+
+		template <typename F>
+		void forEachLeaf(F &&callback) const {
+			if (const Bucket *branch = try_get_children()) {
+				for (size_t i = 0; i < MAP_BLOCKSIZE; ++i)
+					branch[i].forEachLeaf(callback);
+			} else {
+				callback(get_leaf());
+			}
+		}
+		template <typename F>
+		void forEachLeaf(F &&callback) {
+			if (auto *branch = try_get_children()) {
+				for (size_t i = 0; i < MAP_BLOCKSIZE; ++i)
+					branch[i].forEachLeaf(callback);
+			} else {
+				callback(get_leaf());
+			}
+		}
+	};
+
+public:
+	AppliedNodeModifiersStorage() = default;
+	AppliedNodeModifiersStorage(const AppliedNodeModifiersStorage &) = delete;
+	void clear() noexcept {
+		m_root.data.emplace<Leaf>();
+		m_size = 0;
+	}
+
+	using ConstIterator = Leaf::ConstIterator;
+	AppliedNodeModifiersView getViewAtPos(v3s16 pos) const;
+
+	size_t size() const { return m_size; }
+	bool empty() const { return m_size == 0; }
+
+	// Visit entries in X/Y/Z order
+	template <typename F>
+	void forEach(F &&callback) const {
+		m_root.forEachLeaf([&](const Leaf &leaf) {
+			for (const auto &entry : leaf)
+				callback(entry);
+		});
+	}
+
+	// Only block-local coordinates (0..15 on each axis) can be stored.
+	// Supplying a manager opts into removing fully overridden modifiers.
+	bool add(v3s16 pos, u16 id);
+	bool set(v3s16 pos, const std::vector<u16> &ids);
+	bool remove(v3s16 pos, u16 id);
+	bool remove(v3s16 pos);
+
+	// Disk entries must already use the local IDs described by nimap.
+	void serialize(std::ostream &os, u16 version, bool disk, const NameIdMapping &nimap,
+			const IdIdMapping *id_mapping = nullptr) const;
+	// Disk entries retain local IDs; nimap receives their names.
+	void deSerialize(std::istream &is, u16 version, bool disk, NameIdMapping &nimap);
+	void remapIds(const std::function<u16(u16)> &map_id);
+
+private:
+	// Split above this entry count; deletion does not merge branches.
+	static constexpr size_t LEAF_TARGET = 128;
+	Bucket m_root;
+	size_t m_size = 0;
+};

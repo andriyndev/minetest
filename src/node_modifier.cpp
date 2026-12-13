@@ -1,5 +1,13 @@
+#include <algorithm>
+#include <cassert>
+
+#include "constants.h"
+#include "ididmapping.h"
 #include "node_modifier.h"
+#include "util/numeric.h"
 #include "util/serialize.h"
+
+static_assert(MAP_BLOCKSIZE == 16, "Packed modifier positions require 16-node blocks");
 
 void NodeModifier::serialize(std::ostream &os, u16 protocol_version) const {
 	writeU64(os, m_modified_props_mask);
@@ -84,4 +92,359 @@ void NodeModifierManager::deSerialize(std::istream &is, u16 protocol_version) {
 
 NodeModifierManager *createNodeModifierManager() {
 	return new NodeModifierManager();
+}
+
+template <typename Entries>
+auto AppliedNodeModifiersVector::findRangeInEntries(Entries &entries, v3s16 pos)
+{
+	auto first = std::lower_bound(entries.begin(), entries.end(), pos,
+			[](const AppliedNodeModifier &entry, v3s16 pos) { return entry.pos < pos; });
+
+	auto last = first;
+	while (last != entries.end() && last->pos == pos)
+		++last;
+
+	return std::make_pair(first, last);
+}
+
+void AppliedNodeModifiersStorage::Bucket::split(u8 depth)
+{
+	auto *leaf = std::get_if<Leaf>(&data);
+
+	assignRange(leaf->begin(), leaf->end(), depth);
+}
+
+void AppliedNodeModifiersStorage::Bucket::assignRange(
+		Leaf::ConstIterator first, Leaf::ConstIterator last, u8 depth)
+{
+	if (static_cast<size_t>(last - first) <= LEAF_TARGET || depth == 3) {
+		data.emplace<Leaf>(first, last);
+		return;
+	}
+
+	auto children = std::make_unique<std::array<Bucket, MAP_BLOCKSIZE>>();
+
+	while (first != last) {
+		const u8 index = coordinate(first->pos, depth);
+
+		// Earlier coordinates are fixed within this bucket, so the current
+		// coordinate is sorted and its boundary can be found by binary search.
+		auto end = std::upper_bound(first + 1, last, index,
+				[this, depth](u8 value, const AppliedNodeModifier &entry) {
+					return value < coordinate(entry.pos, depth);
+				});
+
+		(*children)[index].assignRange(first, end, depth + 1);
+
+		first = end;
+	}
+
+	// Keep the source leaf alive until all of its ranges have been copied.
+	data = std::move(children);
+}
+
+const AppliedNodeModifiersStorage::Bucket &AppliedNodeModifiersStorage::Bucket::findLeaf(
+		v3s16 pos, u8 &depth) const
+{
+	const Bucket *bucket = this;
+	while (const auto *children = bucket->try_get_children())
+		bucket = &children[coordinate(pos, depth++)];
+
+	return *bucket;
+}
+
+AppliedNodeModifiersView AppliedNodeModifiersVector::getViewAtPos(v3s16 pos) const
+{
+	auto [first, last] = findRangeInEntries(m_entries, pos);
+	return {first, last};
+}
+
+void AppliedNodeModifiersVector::remapIds(const std::function<u16(u16)> &map_id)
+{
+	for (auto &entry : m_entries)
+		entry.id = map_id(entry.id);
+}
+
+bool AppliedNodeModifiersVector::add(v3s16 pos, u16 id)
+{
+	if (id == MODIFIER_IGNORE)
+		return false;
+
+	auto [first, last] = findRangeInEntries(m_entries, pos);
+	for (auto it = first; it != last; ++it) {
+		if (it->id == id) {
+			std::rotate(it, it + 1, last);
+			return true;
+		}
+	}
+
+	if (static_cast<size_t>(last - first) >= MAX_NODE_MODIFIERS)
+		return false;
+
+	m_entries.insert(last, {pos, id});
+
+	return true;
+}
+
+bool AppliedNodeModifiersVector::set(v3s16 pos, const std::vector<u16> &ids)
+{
+	std::array<u16, MAX_NODE_MODIFIERS> unique;
+	size_t count = 0;
+	for (auto it = ids.rbegin(); it != ids.rend(); ++it) {
+		if (*it == MODIFIER_IGNORE)
+			return false;
+
+		const auto end = unique.begin() + count;
+		if (std::find(unique.begin(), end, *it) != end)
+			continue;
+
+		if (count == unique.size())
+			return false;
+
+		unique[count++] = *it;
+	}
+
+	auto [first, last] = findRangeInEntries(m_entries, pos);
+	const size_t offset = first - m_entries.begin();
+	const size_t old_count = last - first;
+
+	if (count > old_count)
+		m_entries.insert(last, count - old_count, AppliedNodeModifier{pos, 0});
+	else if (count < old_count)
+		m_entries.erase(first + count, last);
+	for (size_t i = 0; i < count; ++i)
+		m_entries[offset + i] = {pos, unique[count - 1 - i]};
+
+	return true;
+}
+
+bool AppliedNodeModifiersVector::remove(v3s16 pos, u16 id)
+{
+	auto it = std::lower_bound(m_entries.begin(), m_entries.end(), pos,
+			[](const AppliedNodeModifier &entry, v3s16 p) { return entry.pos < p; });
+	for (; it != m_entries.end() && it->pos == pos; ++it) {
+		if (it->id == id) {
+			m_entries.erase(it);
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool AppliedNodeModifiersVector::remove(v3s16 pos)
+{
+	auto [first, last] = findRangeInEntries(m_entries, pos);
+	if (first == last)
+		return false;
+
+	m_entries.erase(first, last);
+
+	return true;
+}
+
+bool AppliedNodeModifiersStorage::Bucket::add(v3s16 pos, u16 id, size_t &total_size, u8 depth)
+{
+	if (auto *branch = try_get_children())
+		return branch[coordinate(pos, depth)].add(pos, id, total_size, depth + 1);
+
+	auto &entries = get_leaf();
+	const size_t old_size = entries.size();
+	if (!entries.add(pos, id))
+		return false;
+
+	total_size = total_size - old_size + entries.size();
+	if (entries.size() > LEAF_TARGET && depth < 3)
+		split(depth);
+
+	return true;
+}
+
+bool AppliedNodeModifiersStorage::Bucket::set(v3s16 pos, const std::vector<u16> &ids,
+		size_t &total_size, u8 depth)
+{
+	if (auto *branch = try_get_children())
+		return branch[coordinate(pos, depth)].set(pos, ids, total_size, depth + 1);
+
+	auto &entries = get_leaf();
+	const size_t old_size = entries.size();
+	if (!entries.set(pos, ids))
+		return false;
+
+	total_size = total_size - old_size + entries.size();
+	if (entries.size() > LEAF_TARGET && depth < 3)
+		split(depth);
+
+	return true;
+}
+
+bool AppliedNodeModifiersStorage::Bucket::remove(v3s16 pos, u16 id, size_t &total_size, u8 depth)
+{
+	if (auto *branch = try_get_children())
+		return branch[coordinate(pos, depth)].remove(pos, id, total_size, depth + 1);
+
+	auto &entries = get_leaf();
+	const size_t old_size = entries.size();
+	if (!entries.remove(pos, id))
+		return false;
+
+	total_size = total_size - old_size + entries.size();
+
+	return true;
+}
+
+bool AppliedNodeModifiersStorage::Bucket::remove(v3s16 pos, size_t &total_size, u8 depth)
+{
+	if (auto *branch = try_get_children())
+		return branch[coordinate(pos, depth)].remove(pos, total_size, depth + 1);
+
+	auto &entries = get_leaf();
+	const size_t old_size = entries.size();
+	if (!entries.remove(pos))
+		return false;
+
+	total_size = total_size - old_size + entries.size();
+
+	return true;
+}
+
+bool AppliedNodeModifiersStorage::add(v3s16 pos, u16 id)
+{
+	assert(isInArea(pos, MAP_BLOCKSIZE));
+	return m_root.add(pos, id, m_size);
+}
+
+bool AppliedNodeModifiersStorage::set(v3s16 pos, const std::vector<u16> &ids)
+{
+	assert(isInArea(pos, MAP_BLOCKSIZE));
+	return m_root.set(pos, ids, m_size);
+}
+
+bool AppliedNodeModifiersStorage::remove(v3s16 pos, u16 id)
+{
+	assert(isInArea(pos, MAP_BLOCKSIZE));
+	return m_root.remove(pos, id, m_size);
+}
+
+bool AppliedNodeModifiersStorage::remove(v3s16 pos)
+{
+	assert(isInArea(pos, MAP_BLOCKSIZE));
+	return m_root.remove(pos, m_size);
+}
+
+void AppliedNodeModifiersStorage::serialize(std::ostream &os, u16 version,
+		bool disk, const NameIdMapping &nimap, const IdIdMapping *id_mapping) const
+{
+	assert(m_size <= MAP_BLOCKSIZE * MAP_BLOCKSIZE * MAP_BLOCKSIZE * MAX_NODE_MODIFIERS);
+
+	writeU32(os, m_size);
+
+	if (empty())
+		return;
+
+	if (disk)
+		nimap.serialize(os);
+
+	const bool narrow_ids = disk && nimap.size() <= 256;
+	s16 previous = 0;
+	m_root.forEachLeaf([&](const Leaf &leaf) {
+
+		auto first = leaf.begin();
+		while (first != leaf.end()) {
+
+			auto last = first + 1;
+			while (last != leaf.end() && last->pos == first->pos)
+				++last;
+
+			const auto p = first->pos;
+
+			assert(last == leaf.end() || first->pos <= last->pos);
+			assert(isInArea(p, MAP_BLOCKSIZE) &&
+					static_cast<size_t>(last - first) <= MAX_NODE_MODIFIERS);
+
+			/* Store positions relative to position of the previous modifier to
+			 * potentially allow better compression in case of repeated pattern.
+			 * X/Y/Z order matches the sorted entries. The first delta is absolute. */
+			const u16 index = (p.X << 8) | (p.Y << 4) | p.Z;
+			assert(index > previous || index == 0);
+			const u16 delta = index - previous;
+			writeU16(os, ((last - first - 1) << 12) | delta);
+			previous = index;
+
+			for (; first != last; ++first) {
+				const u16 id = id_mapping ? id_mapping->get(first->id) : first->id;
+				assert(!disk || id < nimap.size());
+
+				if (narrow_ids)
+					writeU8(os, id);
+				else
+					writeU16(os, id);
+			}
+		}
+	});
+}
+
+void AppliedNodeModifiersStorage::deSerialize(std::istream &is, u16 version,
+		bool disk, NameIdMapping &nimap)
+{
+	const u32 size = readU32(is);
+	if (size > MAP_BLOCKSIZE * MAP_BLOCKSIZE * MAP_BLOCKSIZE * MAX_NODE_MODIFIERS)
+		throw SerializationError("Too many node modifier entries");
+
+	clear();
+	nimap.clear();
+
+	if (!size)
+		return;
+
+	if (disk)
+		nimap.deSerialize(is);
+
+	const bool narrow_ids = disk && nimap.size() <= 256;
+	std::vector<AppliedNodeModifier> entries;
+	entries.reserve(size);
+
+	u16 previous = 0;
+	u32 remaining = size;
+	while (remaining) {
+		const u16 header = readU16(is);
+		const u16 delta = header & 0x0fff;
+		const u16 index = previous + delta;
+		const u16 count = (header >> 12) + 1;
+
+		if (!entries.empty() && delta == 0)
+			throw SerializationError("Node modifier positions are not sorted or unique");
+		if (index >= MAP_BLOCKSIZE * MAP_BLOCKSIZE * MAP_BLOCKSIZE)
+			throw SerializationError("Node modifier position exceeds block bounds");
+		const v3s16 pos(index >> 8, (index >> 4) & 15, index & 15);
+		if (count > remaining)
+			throw SerializationError("Node modifier group exceeds remaining entry count");
+
+		remaining -= count;
+		for (u16 j = 0; j < count; ++j)
+			entries.push_back({pos, narrow_ids ? u16(readU8(is)) : readU16(is)});
+		previous = index;
+	}
+
+	if (entries.size() <= LEAF_TARGET)
+		m_root.data = Leaf(std::move(entries));
+	else
+		m_root.assignRange(entries.begin(), entries.end(), 0);
+	m_size = size;
+}
+
+void AppliedNodeModifiersStorage::remapIds(const std::function<u16(u16)> &map_id)
+{
+	m_root.forEachLeaf([&](Leaf &leaf) {
+		leaf.remapIds(map_id);
+	});
+}
+
+AppliedNodeModifiersView AppliedNodeModifiersStorage::getViewAtPos(v3s16 pos) const
+{
+	assert(isInArea(pos, MAP_BLOCKSIZE));
+
+	u8 depth = 0;
+	const auto &leaf = m_root.findLeaf(pos, depth).get_leaf();
+	return leaf.getViewAtPos(pos);
 }
