@@ -302,6 +302,7 @@ Server::Server(
 	m_con(con::createMTP(/*is_server=*/true, std::move(socket), this)),
 	m_itemdef(createItemDefManager()),
 	m_nodedef(createNodeDefManager()),
+	m_nodemod(createNodeModifierManager()),
 	m_craftdef(createCraftDefManager()),
 	m_thread(new ServerThread(this)),
 	m_clients(m_con),
@@ -461,6 +462,7 @@ Server::~Server()
 	delete m_rollback;
 	delete m_itemdef;
 	delete m_nodedef;
+	delete m_nodemod;
 	delete m_craftdef;
 	delete m_thread;
 
@@ -4095,6 +4097,11 @@ IWritableItemDefManager *Server::getWritableItemDefManager()
 NodeDefManager *Server::getWritableNodeDefManager()
 {
 	return m_nodedef;
+}
+
+NodeModifierManager *Server::getWritableNodeModifierManager()
+{
+	return m_nodemod;
 }
 
 IWritableCraftDefManager *Server::getWritableCraftDefManager()

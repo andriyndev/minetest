@@ -18,6 +18,7 @@
 #include "threading/ordered_mutex.h"
 #include "translation.h"
 #include "sound_spec.h"
+#include "node_modifier.h"
 #include <atomic>
 #include <csignal>
 #include <string>
@@ -338,6 +339,7 @@ public:
 
 	IWritableItemDefManager* getWritableItemDefManager();
 	NodeDefManager* getWritableNodeDefManager();
+	NodeModifierManager *getWritableNodeModifierManager();
 	IWritableCraftDefManager* getWritableCraftDefManager();
 
 	// Not under envlock
@@ -728,6 +730,8 @@ private:
 
 	// Node definition manager
 	NodeDefManager *m_nodedef;
+
+	NodeModifierManager *m_nodemod;
 
 	// Craft definition manager
 	IWritableCraftDefManager *m_craftdef;
