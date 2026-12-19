@@ -157,6 +157,7 @@ void ServerScripting::InitializeModApi(lua_State *L, int top)
 	// Register reference classes (userdata)
 	InvRef::Register(L);
 	ItemStackMetaRef::Register(L);
+	NodeModifiersRef::Register(L);
 	LuaAreaStore::Register(L);
 	LuaItemStack::Register(L);
 	LuaValueNoise::Register(L);

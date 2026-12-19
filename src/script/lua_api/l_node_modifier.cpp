@@ -3,6 +3,7 @@
 #include "cpp_api/s_base.h"
 #include "node_modifier.h"
 #include "server.h"
+#include "serverenvironment.h"
 #include "util/string.h"
 
 int ModApiNodeModifier::l_register_node_modifier_raw(lua_State *L)
@@ -36,4 +37,180 @@ int ModApiNodeModifier::l_register_node_modifier_raw(lua_State *L)
 void ModApiNodeModifier::Initialize(lua_State *L, int top)
 {
 	API_FCT(register_node_modifier_raw);
+}
+
+std::string NodeModifiersRef::readName(lua_State *L, int index)
+{
+	if (lua_type(L, index) != LUA_TSTRING)
+		throw LuaError("Modifier name must be a string");
+
+	std::string name = readParam<std::string>(L, index);
+	if (!isValidModScopedName(name))
+		throw LuaError("Invalid modifier name: " + name);
+
+	return name;
+}
+
+void NodeModifiersRef::readList(lua_State *L, int table, std::vector<std::string> &modifiers)
+{
+	assert(modifiers.empty());
+
+	lua_pushvalue(L, table);
+	if (!lua_istable(L, -1))
+		throw LuaError("modifiers must be an array of valid modifier names");
+
+	const size_t count = lua_objlen(L, -1);
+	modifiers.reserve(count);
+
+	for (size_t i = 1; i <= count; ++i) {
+		lua_rawgeti(L, -1, i);
+		modifiers.push_back(readName(L, -1));
+		lua_pop(L, 1);
+	}
+
+	lua_pop(L, 1);
+}
+
+bool NodeModifiersRef::set(std::vector<std::string> names)
+{
+	assert(m_env);
+
+	Map &map = m_env->getMap();
+
+	IGameDef *gamedef = m_env->getGameDef();
+	const NodeModifierManager *manager = gamedef->getNodeModifierManager();
+
+	std::vector<u16> ids;
+	ids.reserve(names.size());
+
+	for (const std::string &name : names) {
+		u16 id = manager->getId(name);
+		if (id == MODIFIER_IGNORE)
+			id = gamedef->allocateUnknownNodeModifierId(name);
+		if (id == MODIFIER_IGNORE)
+			return false;
+
+		ids.push_back(id);
+	}
+
+	return map.setNodeModifiers(m_pos, ids);
+}
+
+int NodeModifiersRef::l_add(lua_State *L)
+{
+	MAP_LOCK_REQUIRED;
+
+	NodeModifiersRef *ref = checkObject<NodeModifiersRef>(L, 1);
+	assert(ref->m_env);
+
+	const std::string name = readName(L, 2);
+
+	ScriptingType type = getScriptApiBase(L)->getType();
+	if (type == ScriptingType::Async || type == ScriptingType::Emerge)
+		throw LuaError("Node modifier access is unavailable in worker environments");
+
+	IGameDef *gamedef = ref->m_env->getGameDef();
+	const NodeModifierManager *manager = gamedef->getNodeModifierManager();
+
+	u16 id = manager->getId(name);
+	if (id == MODIFIER_IGNORE)
+		id = gamedef->allocateUnknownNodeModifierId(name);
+
+	bool result = id != MODIFIER_IGNORE && ref->m_env->getMap().addNodeModifier(ref->m_pos, id);
+
+	lua_pushboolean(L, result);
+	return 1;
+}
+
+int NodeModifiersRef::l_remove(lua_State *L)
+{
+	MAP_LOCK_REQUIRED;
+
+	NodeModifiersRef *ref = checkObject<NodeModifiersRef>(L, 1);
+	const std::string name = readName(L, 2);
+
+	assert(ref->m_env);
+
+	u16 id = ref->m_env->getGameDef()->getNodeModifierManager()->getId(name);
+	if (id != MODIFIER_IGNORE)
+		ref->m_env->getMap().removeNodeModifier(ref->m_pos, id);
+
+	return 0;
+}
+
+int NodeModifiersRef::l_set_list(lua_State *L)
+{
+	MAP_LOCK_REQUIRED;
+
+	NodeModifiersRef *ref = checkObject<NodeModifiersRef>(L, 1);
+
+	std::vector<std::string> names;
+	readList(L, 2, names);
+
+	bool result = ref->set(std::move(names));
+
+	lua_pushboolean(L, result);
+	return 1;
+}
+
+void NodeModifiersRef::pushList(lua_State *L) const
+{
+	lua_newtable(L);
+	int i = 0;
+	auto append = [&](const std::string &name) {
+		lua_pushlstring(L, name.data(), name.size());
+		lua_rawseti(L, -2, ++i);
+	};
+
+	assert(m_env);
+
+	const NodeModifierManager *manager = m_env->getGameDef()->getNodeModifierManager();
+	for (u16 id : m_env->getMap().getNodeModifiers(m_pos))
+		if (id < manager->size())
+			append(manager->get(id).m_name);
+}
+
+int NodeModifiersRef::l_get_list(lua_State *L)
+{
+	MAP_LOCK_REQUIRED;
+
+	checkObject<NodeModifiersRef>(L, 1)->pushList(L);
+	return 1;
+}
+
+int NodeModifiersRef::gc_object(lua_State *L)
+{
+	delete takeObjectForGC<NodeModifiersRef>(L);
+	return 0;
+}
+
+const char NodeModifiersRef::className[] = "NodeModifiersRef";
+
+void NodeModifiersRef::create(lua_State *L, v3s16 pos, ServerEnvironment *env)
+{
+	create(L, new NodeModifiersRef(pos, env));
+}
+
+void NodeModifiersRef::create(lua_State *L, NodeModifiersRef *ref)
+{
+	*(void **)lua_newuserdata(L, sizeof(void *)) = ref;
+	luaL_getmetatable(L, className);
+	lua_setmetatable(L, -2);
+}
+
+void NodeModifiersRef::Register(lua_State *L)
+{
+	static const luaL_Reg methods[] = {
+		luamethod(NodeModifiersRef, add),
+		luamethod(NodeModifiersRef, remove),
+		luamethod(NodeModifiersRef, set_list),
+		luamethod(NodeModifiersRef, get_list),
+		{nullptr, nullptr}
+	};
+
+	static const luaL_Reg metamethods[] = {
+		{"__gc", gc_object}, {nullptr, nullptr}
+	};
+
+	registerClass<NodeModifiersRef>(L, methods, metamethods);
 }
