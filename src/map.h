@@ -10,8 +10,10 @@
 #include <set>
 #include <unordered_map>
 #include <memory>
+#include <utility>
 
 #include "irrlichttypes_bloated.h"
+#include "gamedef.h" // for resolveNodeModifiers
 #include "mapblock.h" // for forEachNodeInArea
 #include "mapnode.h"
 #include "constants.h"
@@ -22,7 +24,6 @@
 class MapSector;
 class NodeMetadata;
 class NodeTimer;
-class IGameDef;
 
 /*
 	MapEditEvent
@@ -142,6 +143,21 @@ public:
 	bool setNodeModifiers(v3s16 p, const std::vector<u16> &ids);
 	bool addNodeModifier(v3s16 p, u16 id);
 	void removeNodeModifier(v3s16 p, u16 id);
+
+	// Resolve requested properties without copying the modifier list.
+	// Unloaded blocks leave the caller's values unchanged.
+	// The callback must not modify the node's modifiers during traversal.
+	template <typename F>
+	void resolveNodeModifiers(v3s16 p, u64 requested_mask, F &&callback)
+	{
+		MapBlock *block = getBlockNoCreateNoEx(getNodeBlockPos(p));
+		if (!block)
+			return;
+
+		AppliedNodeModifiersView modifiers = block->getNodeModifiers(p - block->getPosRelative());
+
+		m_gamedef->getNodeModifierManager()->resolveOverrides(modifiers, requested_mask, callback);
+	}
 
 	bool isValidPosition(v3s16 p);
 

@@ -185,6 +185,15 @@ void PlayerSAO::step(float dtime, bool send_recommended)
 
 	if (not_immortal && m_flags.node_damage
 			&& m_node_hurt_interval.step(dtime, 1.0f)) {
+		auto resolve_damage = [&](v3s16 pos, u32 damage) {
+			m_env->getMap().resolveNodeModifiers(pos, MP_DamagePerSecond,
+					[&](u16, const NodeModifier &modifier, u64 matched) {
+				damage = modifier.m_damage_per_second;
+				return matched;
+			});
+			return damage;
+		};
+
 		u32 damage_per_second = 0;
 		std::string nodename;
 		v3s16 node_pos;
@@ -198,8 +207,9 @@ void PlayerSAO::step(float dtime, bool send_recommended)
 				v3f(0.0f, dam_height * BS, 0.0f), BS);
 			MapNode n = m_env->getMap().getNode(p);
 			const ContentFeatures &c = m_env->getGameDef()->ndef()->get(n);
-			if (c.damage_per_second > damage_per_second) {
-				damage_per_second = c.damage_per_second;
+			u32 damage = resolve_damage(p, c.damage_per_second);
+			if (damage > damage_per_second) {
+				damage_per_second = damage;
 				nodename = c.name;
 				node_pos = p;
 			}
@@ -210,14 +220,15 @@ void PlayerSAO::step(float dtime, bool send_recommended)
 			v3f(0.0f, dam_top * BS, 0.0f), BS);
 		MapNode ntop = m_env->getMap().getNode(ptop);
 		const ContentFeatures &c = m_env->getGameDef()->ndef()->get(ntop);
-		if (c.damage_per_second > damage_per_second) {
-			damage_per_second = c.damage_per_second;
+		u32 damage = resolve_damage(ptop, c.damage_per_second);
+		if (damage > damage_per_second) {
+			damage_per_second = damage;
 			nodename = c.name;
 			node_pos = ptop;
 		}
 
 		if (damage_per_second != 0 && m_hp > 0) {
-			s32 newhp = (s32)m_hp - (s32)damage_per_second;
+			s32 newhp = damage_per_second >= m_hp ? 0 : m_hp - damage_per_second;
 			PlayerHPChangeReason reason(PlayerHPChangeReason::NODE_DAMAGE, nodename, node_pos);
 			setHP(newhp, reason);
 		}

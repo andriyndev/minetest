@@ -12,11 +12,19 @@ static_assert(MAP_BLOCKSIZE == 16, "Packed modifier positions require 16-node bl
 void NodeModifier::serialize(std::ostream &os, u16 protocol_version) const {
 	writeU64(os, m_modified_props_mask);
 	writeS8(os, m_is_dummy);
+
+	if (m_modified_props_mask & MP_DamagePerSecond)
+		writeU32(os, m_damage_per_second);
+	if (m_modified_props_mask & MP_Climbable)
+		writeU8(os, m_climbable);
 }
 
 void NodeModifier::deSerialize(std::istream &is, u16 protocol_version) {
 	m_modified_props_mask = readU64(is);
 	m_is_dummy = readS8(is);
+
+	m_damage_per_second = (m_modified_props_mask & MP_DamagePerSecond) ? readU32(is) : 0;
+	m_climbable = (m_modified_props_mask & MP_Climbable) ? readU8(is) != 0 : false;
 }
 
 u16 NodeModifierManager::add(NodeModifier &&nodeModifier) {

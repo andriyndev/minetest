@@ -17,6 +17,11 @@ static constexpr u16 MODIFIER_IGNORE = UINT16_MAX;
 
 static constexpr u16 MAX_REGISTERED_NODE_MODIFIERS = UINT16_MAX - UINT16_MAX / 10;
 
+enum ModifiedProperty : u64 {
+	MP_DamagePerSecond = u64{1} << 0,
+	MP_Climbable = u64{1} << 1,
+};
+
 struct NodeModifier {
 	NodeModifier(const std::string &name, bool is_dummy=false)
 			: m_name(name), m_is_dummy(is_dummy) {};
@@ -25,6 +30,9 @@ struct NodeModifier {
 	bool m_is_dummy;
 
 	u64 m_modified_props_mask = 0;
+
+	u32 m_damage_per_second = 0;
+	bool m_climbable = false;
 
 	void serialize(std::ostream &os, u16 protocol_version) const;
 	void deSerialize(std::istream &is, u16 protocol_version);
@@ -50,7 +58,34 @@ public:
 	void serialize(std::ostream &os, u16 protocol_version) const;
 	void deSerialize(std::istream &is, u16 protocol_version);
 
+	// Visits modifiers in reverse order, resolving each requested property once.
+	// Calls callback(id, modifier, matched_mask) for each matched modifier.
+	// The callback should return the subset of matched properties it actually applied;
+	// rejected properties remain available for earlier modifiers to resolve.
+	template <typename Entries, typename F>
+	void resolveOverrides(const Entries &entries, u64 requested_mask,
+			F &&callback) const
+	{
+		for (auto it = entries.end(); it != entries.begin() && requested_mask;) {
+			u16 id = getOverrideId(*--it);
+			const NodeModifier &modifier = get(id);
+			if (modifier.m_is_dummy)
+				continue;
+
+			u64 matched = modifier.m_modified_props_mask & requested_mask;
+			if (!matched)
+				continue;
+
+			u64 applied = callback(id, modifier, matched);
+			assert((applied & ~matched) == 0);
+			requested_mask &= ~applied;
+		}
+	}
+
 private:
+	static u16 getOverrideId(u16 id) { return id; }
+	static u16 getOverrideId(const AppliedNodeModifier &entry) { return entry.id; }
+
 	NameIdMapping m_name_id_mapping;
 	std::vector<NodeModifier> m_modifiers;
 	const inline static NodeModifier dummy{"<unknown>", true};

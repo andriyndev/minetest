@@ -58,6 +58,16 @@ void PlayerSettings::settingsChangedCallback(const std::string &name, void *data
 	LocalPlayer
 */
 
+static bool isNodeClimbable(Map &map, v3s16 pos, bool climbable)
+{
+	map.resolveNodeModifiers(pos, MP_Climbable,
+			[&](u16, const NodeModifier &modifier, u64 matched) {
+		climbable = modifier.m_climbable;
+		return matched;
+	});
+	return climbable;
+}
+
 LocalPlayer::LocalPlayer(Client *client, const std::string &name):
 	Player(name, client->idef()),
 	m_client(client)
@@ -315,8 +325,8 @@ void LocalPlayer::move(f32 dtime, Environment *env,
 	if (!(is_valid_position && is_valid_position2)) {
 		is_climbing = false;
 	} else {
-		is_climbing = (nodemgr->get(node.getContent()).climbable ||
-			nodemgr->get(node2.getContent()).climbable) && !free_move;
+		is_climbing = (isNodeClimbable(*map, pp, nodemgr->get(node).climbable) ||
+			isNodeClimbable(*map, pp2, nodemgr->get(node2).climbable)) && !free_move;
 	}
 
 	// Player object property step height is multiplied by BS in
@@ -917,8 +927,8 @@ void LocalPlayer::old_move(f32 dtime, Environment *env,
 	if (!(is_valid_position && is_valid_position2))
 		is_climbing = false;
 	else
-		is_climbing = (nodemgr->get(node.getContent()).climbable ||
-			nodemgr->get(node2.getContent()).climbable) && !free_move;
+		is_climbing = (isNodeClimbable(*map, pp, nodemgr->get(node).climbable) ||
+			isNodeClimbable(*map, pp2, nodemgr->get(node2).climbable)) && !free_move;
 
 	// Maximum distance over border for sneaking
 	f32 sneak_max = BS * 0.4f;

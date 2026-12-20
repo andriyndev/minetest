@@ -1,10 +1,23 @@
 #include "lua_api/l_node_modifier.h"
 #include "lua_api/l_internal.h"
 #include "cpp_api/s_base.h"
+#include "common/c_converter.h"
 #include "node_modifier.h"
 #include "server.h"
 #include "serverenvironment.h"
 #include "util/string.h"
+
+static void read_node_modifier(lua_State *L, NodeModifier &nmod, int index)
+{
+	if (index < 0)
+		index = lua_gettop(L) + 1 + index;
+
+	if (getintfield(L, index, "damage_per_second", nmod.m_damage_per_second))
+		nmod.m_modified_props_mask |= MP_DamagePerSecond;
+
+	if (getboolfield(L, index, "climbable", nmod.m_climbable))
+		nmod.m_modified_props_mask |= MP_Climbable;
+}
 
 int ModApiNodeModifier::l_register_node_modifier_raw(lua_State *L)
 {
@@ -25,6 +38,9 @@ int ModApiNodeModifier::l_register_node_modifier_raw(lua_State *L)
 				"with letters, digits and underscores (lowercase modname)");
 
 	NodeModifier mod(name);
+
+	read_node_modifier(L, mod, table);
+
 	u16 inserted_id = nmod->add(std::move(mod));
 	if (inserted_id == MODIFIER_IGNORE || inserted_id >= MAX_REGISTERED_NODE_MODIFIERS) {
 		throw LuaError("Number of registerable node modifiers (about "
