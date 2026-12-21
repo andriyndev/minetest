@@ -18,6 +18,17 @@ static void read_node_modifier(lua_State *L, NodeModifier &nmod, int index)
 
 	if (getboolfield(L, index, "climbable", nmod.m_climbable))
 		nmod.m_modified_props_mask |= MP_Climbable;
+
+	bool is_present = getintfield(L, index, "light_source", nmod.m_light_source);
+	if (is_present) {
+		nmod.m_modified_props_mask |= MP_LightSource;
+		if (nmod.m_light_source > LIGHT_MAX) {
+			warningstream << "Node " << nmod.m_name.c_str()
+				<< " had greater light_source than " << LIGHT_MAX
+				<< ", it was reduced." << std::endl;
+			nmod.m_light_source = LIGHT_MAX;
+		}
+	}
 }
 
 int ModApiNodeModifier::l_register_node_modifier_raw(lua_State *L)

@@ -303,6 +303,8 @@ public:
 		return m_node_modifiers.getViewAtPos(pos);
 	}
 
+	ContentLightingFlags getLightingFlags(v3s16 pos, const MapNode &node) const;
+
 	// Update is air flag.
 	// Sets m_is_air to appropriate value.
 	void actuallyUpdateIsAir();

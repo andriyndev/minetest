@@ -21,6 +21,7 @@ static constexpr u16 MAX_REGISTERED_NODE_MODIFIERS = UINT16_MAX - UINT16_MAX / 1
 enum ModifiedProperty : u64 {
 	MP_DamagePerSecond = u64{1} << 0,
 	MP_Climbable = u64{1} << 1,
+	MP_LightSource = u64{1} << 2,
 };
 
 struct NodeModifier {
@@ -34,6 +35,7 @@ struct NodeModifier {
 
 	u32 m_damage_per_second = 0;
 	bool m_climbable = false;
+	u8 m_light_source = 0;
 
 	void serialize(std::ostream &os, u16 protocol_version) const;
 	void deSerialize(std::istream &is, u16 protocol_version);
@@ -107,6 +109,9 @@ public:
 	ConstIterator end() const { return m_end; }
 	bool empty() const { return m_begin == m_end; }
 	size_t size() const { return m_end - m_begin; }
+
+	ContentLightingFlags resolveLighting(const NodeModifierManager &manager,
+			ContentLightingFlags base = {}) const;
 
 private:
 	ConstIterator m_begin;

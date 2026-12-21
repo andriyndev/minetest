@@ -231,6 +231,16 @@ void MapBlock::copyNodeModifiersToSnapshot(AppliedNodeModifiersSnapshot &dst,
 	dst.append(m_node_modifiers, m_pos_relative - origin_block * MAP_BLOCKSIZE);
 }
 
+ContentLightingFlags MapBlock::getLightingFlags(v3s16 pos, const MapNode &node) const
+{
+	ContentLightingFlags base = m_gamedef->ndef()->getLightingFlags(node);
+	if (m_node_modifiers.empty())
+		return base;
+
+	return m_node_modifiers.getViewAtPos(pos)
+			.resolveLighting(*m_gamedef->getNodeModifierManager(), base);
+}
+
 void MapBlock::reallocate(u32 count, MapNode n)
 {
 	assert(count == 1 || count == nodecount);

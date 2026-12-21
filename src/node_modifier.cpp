@@ -17,6 +17,9 @@ void NodeModifier::serialize(std::ostream &os, u16 protocol_version) const {
 		writeU32(os, m_damage_per_second);
 	if (m_modified_props_mask & MP_Climbable)
 		writeU8(os, m_climbable);
+	if (m_modified_props_mask & MP_LightSource) {
+		writeU8(os, m_light_source);
+	}
 }
 
 void NodeModifier::deSerialize(std::istream &is, u16 protocol_version) {
@@ -25,6 +28,9 @@ void NodeModifier::deSerialize(std::istream &is, u16 protocol_version) {
 
 	m_damage_per_second = (m_modified_props_mask & MP_DamagePerSecond) ? readU32(is) : 0;
 	m_climbable = (m_modified_props_mask & MP_Climbable) ? readU8(is) != 0 : false;
+	if (m_modified_props_mask & MP_LightSource) {
+		m_light_source = readU8(is);
+	}
 }
 
 u16 NodeModifierManager::add(NodeModifier &&nodeModifier) {
@@ -100,6 +106,21 @@ void NodeModifierManager::deSerialize(std::istream &is, u16 protocol_version) {
 
 NodeModifierManager *createNodeModifierManager() {
 	return new NodeModifierManager();
+}
+
+ContentLightingFlags AppliedNodeModifiersView::resolveLighting(
+		const NodeModifierManager &manager, ContentLightingFlags base) const
+{
+	ConstIterator it = end();
+	while (it != begin()) {
+		const auto &modifier = manager.get((--it)->id);
+		if (!modifier.m_is_dummy && (modifier.m_modified_props_mask & MP_LightSource)) {
+			base.light_source = modifier.m_light_source;
+			break;
+		}
+	}
+
+	return base;
 }
 
 template <typename Entries>
