@@ -137,6 +137,7 @@ core.protocol_versions = {
 	["5.17.0"] = 53,
 	["5.18.0"] = 54,
 	["5.19.0"] = 55,
+	["5.20.0"] = 56,
 }
 
 setmetatable(core.protocol_versions, {__newindex = function()

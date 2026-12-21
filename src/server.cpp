@@ -71,6 +71,7 @@
 #include "database/database-dummy.h"
 
 #include <iostream>
+#include <optional>
 #include <queue>
 #include <algorithm>
 #include <sstream>
@@ -986,7 +987,8 @@ void Server::AsyncRunStep(float dtime, bool initial_step)
 						if (cmd >= AO_CMD_STOP_ANIMATION && client->net_proto_version < 52)
 							continue; // AO_CMD_STOP_ANIMATION added in protocol version 52
 
-						aom.appendTo(buffer);
+						aom.appendTo(buffer,
+								nodeModifiersSupportForProtocol(client->net_proto_version));
 					}
 				}
 				/*
@@ -1643,7 +1645,8 @@ void Server::SendInventory(RemotePlayer *player, bool incremental, bool skip_wie
 	NetworkPacket pkt(TOCLIENT_INVENTORY, 0, player->getPeerId());
 
 	my_ostringstream os;
-	player->inventory.serialize(os, incremental);
+	player->inventory.serialize(os, incremental,
+			nodeModifiersSupportForProtocol(player->protocol_version));
 	player->inventory.setModified(false);
 	player->setModified(true);
 	auto content = os.view();
@@ -3074,28 +3077,42 @@ void Server::SendMinimapModes(session_t peer_id,
 
 void Server::sendDetachedInventory(Inventory *inventory, const std::string &name, session_t peer_id)
 {
-	NetworkPacket pkt(TOCLIENT_DETACHED_INVENTORY, 0, peer_id);
-	pkt << name;
+	std::optional<NetworkPacket> packets[2];
+	const auto send = [&](session_t peer) {
+		bool with_modifiers = inventory &&
+				nodeModifiersSupportForProtocol(m_clients.getProtocolVersion(peer));
+		std::optional<NetworkPacket> &packet = packets[with_modifiers ? 1 : 0];
+		if (!packet) {
+			packet.emplace(TOCLIENT_DETACHED_INVENTORY, 0);
+			NetworkPacket &pkt = *packet;
+			pkt << name;
 
-	if (!inventory) {
-		pkt << false; // Remove inventory
+			if (!inventory) {
+				pkt << false; // Remove inventory
+			} else {
+				pkt << true; // Update inventory
+
+				// Serialization & NetworkPacket isn't a love story
+				my_ostringstream os;
+				inventory->serialize(os, false, with_modifiers);
+				inventory->setModified(false);
+
+				auto data = os.view();
+				// HACK: to keep compatibility with 5.0.0 clients
+				pkt << static_cast<u16>(data.size());
+				pkt.putRawString(data);
+			}
+		}
+
+		Send(peer, &*packet);
+	};
+
+	if (peer_id == PEER_ID_INEXISTENT) {
+		for (session_t peer : m_clients.getClientIDs())
+			send(peer);
 	} else {
-		pkt << true; // Update inventory
-
-		// Serialization & NetworkPacket isn't a love story
-		my_ostringstream os;
-		inventory->serialize(os);
-		inventory->setModified(false);
-
-		auto data = os.view();
-		pkt << static_cast<u16>(data.size()); // HACK: to keep compatibility with 5.0.0 clients
-		pkt.putRawString(data);
+		send(peer_id);
 	}
-
-	if (peer_id == PEER_ID_INEXISTENT)
-		m_clients.sendToAll(&pkt);
-	else
-		Send(&pkt);
 }
 
 void Server::sendDetachedInventories(session_t peer_id)

@@ -200,6 +200,7 @@ void ServerScripting::InitializeAsync(lua_State *L, int top)
 {
 	// classes
 	ItemStackMetaRef::Register(L);
+	NodeModifiersRef::Register(L);
 	LuaAreaStore::Register(L);
 	LuaItemStack::Register(L);
 	LuaValueNoise::Register(L);
