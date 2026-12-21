@@ -185,12 +185,13 @@ void MapBlock::copyFrom(const VoxelManipulator &src)
 	tryShrinkNodes();
 }
 
-bool MapBlock::addNodeModifier(v3s16 pos, u16 id)
+bool MapBlock::addNodeModifier(v3s16 pos, u16 id, bool prune_overridden)
 {
 	if (!isValidPosition(pos) || id == MODIFIER_IGNORE)
 		return false;
 
-	if (!m_node_modifiers.add(pos, id))
+	if (!m_node_modifiers.add(pos, id,
+			prune_overridden ? m_gamedef->getNodeModifierManager() : nullptr))
 		return false;
 
 	raiseModified(MOD_STATE_WRITE_NEEDED);

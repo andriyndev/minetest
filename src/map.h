@@ -141,7 +141,7 @@ public:
 	// The returned list is independent of subsequent map changes.
 	std::vector<u16> getNodeModifiers(v3s16 p);
 	bool setNodeModifiers(v3s16 p, const std::vector<u16> &ids);
-	bool addNodeModifier(v3s16 p, u16 id);
+	bool addNodeModifier(v3s16 p, u16 id, bool prune_overridden = false);
 	void removeNodeModifier(v3s16 p, u16 id);
 
 	// Resolve requested properties without copying the modifier list.

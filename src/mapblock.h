@@ -289,8 +289,8 @@ public:
 	// Copies data from VoxelManipulator to getPosRelative()
 	void copyFrom(const VoxelManipulator &src);
 
-	// Low-level modifier changes.
-	bool addNodeModifier(v3s16 pos, u16 id);
+	// Low-level modifier changes; use Map methods to update live map lighting.
+	bool addNodeModifier(v3s16 pos, u16 id, bool prune_overridden = false);
 	bool setNodeModifiers(v3s16 pos, const std::vector<u16> &ids);
 	bool removeNodeModifier(v3s16 pos, u16 id);
 	bool clearNodeModifiers(v3s16 pos);

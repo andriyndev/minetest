@@ -130,7 +130,7 @@ public:
 	ConstIterator end() const { return m_entries.end(); }
 	AppliedNodeModifiersView getViewAtPos(v3s16 pos) const;
 
-	bool add(v3s16 pos, u16 id);
+	bool add(v3s16 pos, u16 id, const NodeModifierManager *prune_manager);
 	bool set(v3s16 pos, const std::vector<u16> &ids);
 	bool remove(v3s16 pos, u16 id);
 	bool remove(v3s16 pos);
@@ -140,6 +140,8 @@ private:
 	template <typename Entries>
 	static auto findRangeInEntries(Entries &entries, v3s16 pos);
 	std::vector<AppliedNodeModifier> m_entries;
+
+	bool addWithPrune(v3s16 pos, u16 id, const NodeModifierManager *prune_manager);
 };
 
 /* Storage of applied node modifiers specific to a separate mapblock.
@@ -182,7 +184,8 @@ class AppliedNodeModifiersStorage {
 		void assignRange(Leaf::ConstIterator first, Leaf::ConstIterator last, u8 depth);
 		const Bucket &findLeaf(v3s16 pos, u8 &depth) const;
 
-		bool add(v3s16 pos, u16 id, size_t &total_size, u8 depth = 0);
+		bool add(v3s16 pos, u16 id, size_t &total_size,
+				const NodeModifierManager *prune_manager, u8 depth = 0);
 		bool set(v3s16 pos, const std::vector<u16> &ids, size_t &total_size, u8 depth = 0);
 		bool remove(v3s16 pos, u16 id, size_t &total_size, u8 depth = 0);
 		bool remove(v3s16 pos, size_t &total_size, u8 depth = 0);
@@ -232,7 +235,7 @@ public:
 
 	// Only block-local coordinates (0..15 on each axis) can be stored.
 	// Supplying a manager opts into removing fully overridden modifiers.
-	bool add(v3s16 pos, u16 id);
+	bool add(v3s16 pos, u16 id, const NodeModifierManager *prune_manager = nullptr);
 	bool set(v3s16 pos, const std::vector<u16> &ids);
 	bool remove(v3s16 pos, u16 id);
 	bool remove(v3s16 pos);

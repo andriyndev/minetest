@@ -192,7 +192,7 @@ bool Map::setNodeModifiers(v3s16 p, const std::vector<u16> &ids)
 	return true;
 }
 
-bool Map::addNodeModifier(v3s16 p, u16 id)
+bool Map::addNodeModifier(v3s16 p, u16 id, bool prune_overridden)
 {
 	MapBlock *block = emergeBlock(getNodeBlockPos(p), false);
 	if (!block)
@@ -203,7 +203,7 @@ bool Map::addNodeModifier(v3s16 p, u16 id)
 	if (node.getContent() == CONTENT_IGNORE)
 		return false;
 
-	if (!block->addNodeModifier(rel, id))
+	if (!block->addNodeModifier(rel, id, prune_overridden))
 		return false;
 
 	onNodeModifiersChanged(block, rel);

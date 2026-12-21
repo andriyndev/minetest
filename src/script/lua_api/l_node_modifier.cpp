@@ -120,6 +120,7 @@ int NodeModifiersRef::l_add(lua_State *L)
 	assert(ref->m_env);
 
 	const std::string name = readName(L, 2);
+	bool prune = lua_toboolean(L, 3);
 
 	ScriptingType type = getScriptApiBase(L)->getType();
 	if (type == ScriptingType::Async || type == ScriptingType::Emerge)
@@ -132,7 +133,8 @@ int NodeModifiersRef::l_add(lua_State *L)
 	if (id == MODIFIER_IGNORE)
 		id = gamedef->allocateUnknownNodeModifierId(name);
 
-	bool result = id != MODIFIER_IGNORE && ref->m_env->getMap().addNodeModifier(ref->m_pos, id);
+	bool result = id != MODIFIER_IGNORE &&
+			ref->m_env->getMap().addNodeModifier(ref->m_pos, id, prune);
 
 	lua_pushboolean(L, result);
 	return 1;

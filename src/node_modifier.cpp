@@ -173,10 +173,62 @@ void AppliedNodeModifiersVector::remapIds(const std::function<u16(u16)> &map_id)
 		entry.id = map_id(entry.id);
 }
 
-bool AppliedNodeModifiersVector::add(v3s16 pos, u16 id)
+bool AppliedNodeModifiersVector::addWithPrune(v3s16 pos, u16 id,
+		const NodeModifierManager *prune_manager)
+{
+	// Keep survivors in reverse order until capacity has been checked.
+	std::array<u16, MAX_NODE_MODIFIERS + 1> ids;
+	size_t count = 1;
+	ids[0] = id;
+
+	auto [first, last] = findRangeInEntries(m_entries, pos);
+
+	const auto &added = prune_manager->get(id);
+	u64 covered = added.m_is_dummy ? 0 : added.m_modified_props_mask;
+
+	auto it = last;
+	while (it != first) {
+		const u16 current = (--it)->id;
+		if (current == id)
+			continue;
+
+		const auto &modifier = prune_manager->get(current);
+		const u64 mask = modifier.m_modified_props_mask;
+		if (mask == 0 || modifier.m_is_dummy || (covered | mask) != covered) {
+			covered |= mask;
+			assert(count <= MAX_NODE_MODIFIERS);
+			ids[count++] = current;
+		}
+	}
+
+	if (count > MAX_NODE_MODIFIERS)
+		return false;
+
+	const size_t offset = first - m_entries.begin();
+	const size_t old_count = last - first;
+
+	if (count > old_count)
+		m_entries.insert(last, {pos, id});
+	else {
+		if (count < old_count)
+			m_entries.erase(first + count, last);
+
+		for (size_t i = 0; i < count; ++i)
+			m_entries[offset + i] = {pos, ids[count - 1 - i]};
+	}
+
+	return true;
+}
+
+bool AppliedNodeModifiersVector::add(v3s16 pos, u16 id,
+		const NodeModifierManager *prune_manager)
 {
 	if (id == MODIFIER_IGNORE)
 		return false;
+
+	if (prune_manager) {
+		return addWithPrune(pos, id, prune_manager);
+	}
 
 	auto [first, last] = findRangeInEntries(m_entries, pos);
 	for (auto it = first; it != last; ++it) {
@@ -251,14 +303,15 @@ bool AppliedNodeModifiersVector::remove(v3s16 pos)
 	return true;
 }
 
-bool AppliedNodeModifiersStorage::Bucket::add(v3s16 pos, u16 id, size_t &total_size, u8 depth)
+bool AppliedNodeModifiersStorage::Bucket::add(v3s16 pos, u16 id, size_t &total_size,
+		const NodeModifierManager *prune_manager, u8 depth)
 {
 	if (auto *branch = try_get_children())
-		return branch[coordinate(pos, depth)].add(pos, id, total_size, depth + 1);
+		return branch[coordinate(pos, depth)].add(pos, id, total_size, prune_manager, depth + 1);
 
 	auto &entries = get_leaf();
 	const size_t old_size = entries.size();
-	if (!entries.add(pos, id))
+	if (!entries.add(pos, id, prune_manager))
 		return false;
 
 	total_size = total_size - old_size + entries.size();
@@ -316,10 +369,11 @@ bool AppliedNodeModifiersStorage::Bucket::remove(v3s16 pos, size_t &total_size, 
 	return true;
 }
 
-bool AppliedNodeModifiersStorage::add(v3s16 pos, u16 id)
+bool AppliedNodeModifiersStorage::add(v3s16 pos, u16 id,
+		const NodeModifierManager *prune_manager)
 {
 	assert(isInArea(pos, MAP_BLOCKSIZE));
-	return m_root.add(pos, id, m_size);
+	return m_root.add(pos, id, m_size, prune_manager);
 }
 
 bool AppliedNodeModifiersStorage::set(v3s16 pos, const std::vector<u16> &ids)
