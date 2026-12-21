@@ -1,11 +1,13 @@
 #include "lua_api/l_node_modifier.h"
 #include "lua_api/l_internal.h"
 #include "cpp_api/s_base.h"
+#include "common/c_content.h"
 #include "common/c_converter.h"
 #include "node_modifier.h"
 #include "server.h"
 #include "lua_api/l_item.h"
 #include "serverenvironment.h"
+#include "map.h"
 #include "util/string.h"
 
 static void read_node_modifier(lua_State *L, NodeModifier &nmod, int index)

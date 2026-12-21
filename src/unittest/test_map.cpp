@@ -22,6 +22,9 @@ with this program; if not, see <https://www.gnu.org/licenses/>.
 #include <unordered_map>
 #include "mapblock.h"
 #include "dummymap.h"
+#include "dummygamedef.h"
+#include "network/networkprotocol.h"
+#include <sstream>
 
 class TestMap : public TestBase
 {
@@ -32,6 +35,8 @@ public:
 	void runTests(IGameDef *gamedef);
 
 	void testMaxMapgenLimit();
+	void testGetNodeModifiers(IGameDef *gamedef);
+	void testInteractionModifiers();
 	void testForEachNodeInArea(IGameDef *gamedef);
 	void testForEachNodeInAreaBlank(IGameDef *gamedef);
 	void testForEachNodeInAreaEmpty(IGameDef *gamedef);
@@ -42,6 +47,8 @@ static TestMap g_test_instance;
 void TestMap::runTests(IGameDef *gamedef)
 {
 	TEST(testMaxMapgenLimit);
+	TEST(testGetNodeModifiers, gamedef);
+	TEST(testInteractionModifiers);
 	TEST(testForEachNodeInArea, gamedef);
 	TEST(testForEachNodeInAreaBlank, gamedef);
 	TEST(testForEachNodeInAreaEmpty, gamedef);
@@ -167,4 +174,93 @@ void TestMap::testForEachNodeInAreaEmpty(IGameDef *gamedef)
 		UASSERT(false); // Should be unreachable
 		return true;
 	});
+}
+
+void TestMap::testGetNodeModifiers(IGameDef *gamedef)
+{
+	DummyMap map(gamedef, v3s16(-1, 0, 0), v3s16(0, 0, 0));
+	MapBlock *negative = map.getBlockNoCreateNoEx(v3s16(-1, 0, 0));
+	MapBlock *zero = map.getBlockNoCreateNoEx(v3s16(0, 0, 0));
+	const v3s16 local(MAP_BLOCKSIZE - 1, 2, 3);
+	UASSERT(negative->setNodeModifiers(local, {5, 2}));
+	UASSERT(zero->setNodeModifiers(local, {7}));
+	const auto ids = map.getNodeModifiers(v3s16(-1, 2, 3));
+	UASSERT(ids == std::vector<u16>({5, 2}));
+	UASSERT(map.getNodeModifiers(local) == std::vector<u16>({7}));
+	UASSERT(map.getNodeModifiers(v3s16(0, 0, 0)).empty());
+	UASSERT(map.getNodeModifiers(v3s16(MAP_BLOCKSIZE, 2, 3)).empty());
+	UASSERT(negative->setNodeModifiers(local, {9}));
+	UASSERT(ids == std::vector<u16>({5, 2}));
+	UASSERT(map.getNodeModifiers(v3s16(-1, 2, 3)) == std::vector<u16>({9}));
+	UASSERT(map.getBlockNoCreateNoEx(v3s16(1, 0, 0)) == nullptr);
+}
+
+void TestMap::testInteractionModifiers()
+{
+	DummyGameDef game;
+	ContentFeatures features;
+	features.name = "test:interaction";
+	features.damage_per_second = 3;
+	features.climbable = true;
+	content_t content = game.getWritableNodeDefManager()->set(features.name, std::move(features));
+	MapNode node(content);
+	NodeModifierManager &manager = *game.getWritableNodeModifierManager();
+
+	NodeModifier harmful("test:harmful");
+	harmful.m_modified_props_mask = MP_DamagePerSecond;
+	harmful.m_damage_per_second = 10;
+	u16 damage_id = manager.add(std::move(harmful));
+	NodeModifier disabled("test:disabled");
+	disabled.m_modified_props_mask = MP_DamagePerSecond | MP_Climbable;
+	disabled.m_damage_per_second = 0;
+	disabled.m_climbable = false;
+	u16 disabled_id = manager.add(std::move(disabled));
+	NodeModifier climbing("test:climbing");
+	climbing.m_modified_props_mask = MP_Climbable;
+	climbing.m_climbable = true;
+	u16 climbing_id = manager.add(std::move(climbing));
+	NodeModifier dummy("test:dummy", true);
+	dummy.m_modified_props_mask = MP_DamagePerSecond | MP_Climbable;
+	u16 dummy_id = manager.add(std::move(dummy));
+
+	// Preserve presence bits even when the explicit values are zero or false.
+	std::stringstream stream;
+	manager.serialize(stream, LATEST_PROTOCOL_VERSION);
+	NodeModifierManager loaded;
+	loaded.deSerialize(stream, LATEST_PROTOCOL_VERSION);
+	UASSERTEQ(u32, loaded.get(damage_id).m_damage_per_second, 10);
+	UASSERTEQ(u64, loaded.get(disabled_id).m_modified_props_mask,
+			u64(MP_DamagePerSecond | MP_Climbable));
+	UASSERTEQ(u32, loaded.get(disabled_id).m_damage_per_second, 0);
+	UASSERT(!loaded.get(disabled_id).m_climbable);
+	UASSERT(loaded.get(climbing_id).m_climbable);
+
+	DummyMap map(&game, {-1, 0, 0}, {-1, 0, 0});
+	const v3s16 pos(-1, 2, 3);
+	map.setNode(pos, node);
+	auto check_properties = [&](v3s16 p, u32 expected_damage, bool expected_climbable) {
+		u32 damage = 3;
+		bool climbable = true;
+		map.resolveNodeModifiers(p, MP_DamagePerSecond | MP_Climbable,
+				[&](u16, const NodeModifier &modifier, u64 matched) {
+			if (matched & MP_DamagePerSecond)
+				damage = modifier.m_damage_per_second;
+			if (matched & MP_Climbable)
+				climbable = modifier.m_climbable;
+			return matched;
+		});
+		UASSERTEQ(u32, damage, expected_damage);
+		UASSERTEQ(bool, climbable, expected_climbable);
+	};
+
+	check_properties(pos, 3, true);
+	UASSERT(map.setNodeModifiers(pos, {damage_id, disabled_id, dummy_id}));
+	check_properties(pos, 0, false);
+	UASSERT(map.setNodeModifiers(pos, {disabled_id, damage_id, dummy_id}));
+	check_properties(pos, 10, false);
+	UASSERT(map.addNodeModifier(pos, climbing_id));
+	check_properties(pos, 10, true);
+	UASSERT(map.setNodeModifiers(pos, {}));
+	check_properties(pos, 3, true);
+	check_properties(v3s16(100, 100, 100), 3, true);
 }
