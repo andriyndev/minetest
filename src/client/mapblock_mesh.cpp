@@ -29,10 +29,11 @@
 */
 
 MeshMakeData::MeshMakeData(const NodeDefManager *ndef,
-		u16 side_length, MeshGrid mesh_grid) :
+		u16 side_length, MeshGrid mesh_grid, const NodeModifierManager *nmod) :
 	m_side_length(side_length),
 	m_mesh_grid(mesh_grid),
-	m_nodedef(ndef)
+	m_nodedef(ndef),
+	m_nodemod(nmod)
 {
 	assert(m_side_length > 0);
 }

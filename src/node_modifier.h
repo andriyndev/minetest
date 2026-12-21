@@ -9,6 +9,7 @@
 
 #include "constants.h"
 #include "irrlichttypes_bloated.h"
+#include "mapnode.h"
 #include "nameidmapping.h"
 
 class IdIdMapping;
@@ -114,6 +115,8 @@ private:
 
 class AppliedNodeModifiersStorage;
 
+// Sorted storage shared by block leaves and mesh snapshots. Coordinates are not
+// restricted to a block; per-node edits enforce the modifier limit, append does not.
 class AppliedNodeModifiersVector {
 public:
 	using ConstIterator = std::vector<AppliedNodeModifier>::const_iterator;
@@ -130,6 +133,10 @@ public:
 	ConstIterator end() const { return m_entries.end(); }
 	AppliedNodeModifiersView getViewAtPos(v3s16 pos) const;
 
+	// Snapshot-specific
+	void append(const AppliedNodeModifiersStorage &other, v3s16 offset);
+
+	// Leaf-specific
 	bool add(v3s16 pos, u16 id, const NodeModifierManager *prune_manager);
 	bool set(v3s16 pos, const std::vector<u16> &ids);
 	bool remove(v3s16 pos, u16 id);
@@ -252,4 +259,21 @@ private:
 	static constexpr size_t LEAF_TARGET = 128;
 	Bucket m_root;
 	size_t m_size = 0;
+};
+
+// Flat, independently owned data for mesh workers. Positions are relative to the
+// mesh origin and may lie outside a single block. Build by appending block lists;
+// appending invalidates ranges obtained from this snapshot.
+class AppliedNodeModifiersSnapshot {
+public:
+	using ConstIterator = AppliedNodeModifiersVector::ConstIterator;
+
+	void append(const AppliedNodeModifiersStorage &other, v3s16 offset);
+	size_t size() const { return m_modifiers.size(); }
+	bool empty() const { return m_modifiers.empty(); }
+	void shrink_to_fit() { m_modifiers.shrink_to_fit(); }
+	AppliedNodeModifiersView getViewAtPos(v3s16 pos) const;
+
+private:
+	AppliedNodeModifiersVector m_modifiers;
 };

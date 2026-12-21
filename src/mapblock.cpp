@@ -225,6 +225,12 @@ bool MapBlock::clearNodeModifiers(v3s16 pos)
 	return true;
 }
 
+void MapBlock::copyNodeModifiersToSnapshot(AppliedNodeModifiersSnapshot &dst,
+		v3s16 origin_block) const
+{
+	dst.append(m_node_modifiers, m_pos_relative - origin_block * MAP_BLOCKSIZE);
+}
+
 void MapBlock::reallocate(u32 count, MapNode n)
 {
 	assert(count == 1 || count == nodecount);

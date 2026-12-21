@@ -11,6 +11,7 @@
 
 #include "util/numeric.h"
 #include "client/tile.h"
+#include "node_modifier.h"
 #include "voxel.h"
 #include <vector>
 
@@ -54,7 +55,12 @@ struct MeshMakeData
 
 	const NodeDefManager *m_nodedef;
 
-	MeshMakeData(const NodeDefManager *ndef, u16 side_lingth, MeshGrid mesh_grid);
+	// Node positions are relative to m_blockpos * MAP_BLOCKSIZE.
+	AppliedNodeModifiersSnapshot m_node_modifiers;
+	const NodeModifierManager *m_nodemod;
+
+	MeshMakeData(const NodeDefManager *ndef, u16 side_lingth, MeshGrid mesh_grid,
+			const NodeModifierManager *nmod);
 
 	/*
 		Copy block data manually (to allow optimizations by the caller)

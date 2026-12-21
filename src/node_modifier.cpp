@@ -510,3 +510,36 @@ AppliedNodeModifiersView AppliedNodeModifiersStorage::getViewAtPos(v3s16 pos) co
 	const auto &leaf = m_root.findLeaf(pos, depth).get_leaf();
 	return leaf.getViewAtPos(pos);
 }
+
+// Used for merging several block-specific lists into one mesh-specific list
+void AppliedNodeModifiersVector::append(const AppliedNodeModifiersStorage &other, v3s16 offset)
+{
+	auto cmp_func = [](const AppliedNodeModifier &a, const AppliedNodeModifier &b) {
+		return a.pos < b.pos;
+	};
+
+	const auto split = m_entries.size();
+	if (split + other.size() > m_entries.capacity()) {
+		/* `m_entries.capacity() * 2` is to preserve geometric growth
+		 * and avoid reallocation for each block */
+		m_entries.reserve(std::max(split + other.size(), m_entries.capacity() * 2));
+	}
+
+	other.forEach([&](const AppliedNodeModifier &entry) {
+		m_entries.push_back({entry.pos + offset, entry.id});
+	});
+
+	if (split != 0 && split != m_entries.size() &&
+			cmp_func(m_entries[split], m_entries[split - 1]))
+		std::inplace_merge(m_entries.begin(), m_entries.begin() + split, m_entries.end(), cmp_func);
+}
+
+void AppliedNodeModifiersSnapshot::append(const AppliedNodeModifiersStorage &other, v3s16 offset)
+{
+	m_modifiers.append(other, offset);
+}
+
+AppliedNodeModifiersView AppliedNodeModifiersSnapshot::getViewAtPos(v3s16 pos) const
+{
+	return m_modifiers.getViewAtPos(pos);
+}
